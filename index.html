@@ -4552,7 +4552,7 @@ three/build/three.module.js:
  const byId=id=>document.getElementById(id);
  const panel=byId("adminPanel"), status=byId("adminStatus");
  let game=null, manual=false, radioMuted=false, originalRadio=null, speed=31, lane=1.8, raf=0;
- let vrPanel=null, vrStatusCanvas=null, vrStatusTexture=null, vrWristSlot=null;
+ let vrPanel=null, vrStatusCanvas=null, vrStatusTexture=null, vrWristSlot=null, vrHoveredButton=null;
  const say=s=>{
    status.textContent=s;
    if(vrStatusCanvas&&vrStatusTexture){
@@ -4713,7 +4713,7 @@ three/build/three.module.js:
        ctx.fillStyle="#ffe9c9";ctx.font="bold 48px Arial";ctx.textAlign="center";
        ctx.textBaseline="middle";ctx.fillText(label,256,80);
      },x,y,.008);
-     buttons.push({x,y,width:.055,height:.025,action});
+     buttons.push({mesh:button,action});
    }
    const statusPlane=makePlane(.38,.04,(ctx,canvas)=>{
      ctx.fillStyle="rgba(20,12,9,.92)";ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -4728,43 +4728,37 @@ three/build/three.module.js:
      next.grip.add(vrRoot);
      vrRoot.position.set(0,.075,0);vrRoot.rotation.set(-Math.PI/2,0,0);
    }
-   const intercept=(controller)=>{
-     if(controller.userData.vrAdminInstalled)return;
-     controller.userData.vrAdminInstalled=true;
-     const dispatch=controller.dispatchEvent;
-     controller.dispatchEvent=function(event){
-       if(xr.isPresenting&&vrRoot.visible){
-         if(event.type==="selectstart"){
-           const action=hitButton(controller);
-           if(action){controller.userData.vrAdminAction=action;return}
-         }else if(event.type==="select"&&controller.userData.vrAdminAction){
-           const action=controller.userData.vrAdminAction;controller.userData.vrAdminAction=null;action();return;
-         }else if(event.type==="selectend"&&controller.userData.vrAdminAction){
-           controller.userData.vrAdminAction=null;return;
+   const triggerHeld=new Set();
+   const wristIndex=game.player.slots.indexOf(vrWristSlot);
+   const ui=game.ui, menuPointer=ui.pointer;
+   ui.pointer=function(hand){
+     if(!hand.down.trigger)triggerHeld.delete(hand.index);
+     if(xr.isPresenting&&vrRoot.visible&&hand.aim&&hand.index!==wristIndex){
+       const Vector3=game.car.group.position.constructor;
+       const origin=new Vector3().setFromMatrixPosition(hand.aim.matrixWorld);
+       const direction=new Vector3(0,0,-1).applyQuaternion(hand.quat);
+       ui.ray.set(origin,direction);vrRoot.updateWorldMatrix(true,false);
+       const hit=ui.ray.intersectObjects(buttons.map(button=>button.mesh),false)[0];
+       if(hit){
+         const current=buttons.find(button=>button.mesh===hit.object);
+         if(vrHoveredButton!==current){
+           if(vrHoveredButton)vrHoveredButton.mesh.material.color.set(0xffffff);
+           current.mesh.material.color.set(0xffb36b);vrHoveredButton=current;
+           hand.pulse(.15,12);
          }
+         ui.laser.visible=ui.dot.visible=true;
+         ui.laser.position.copy(origin);ui.laser.quaternion.copy(hand.quat);
+         ui.laser.scale.z=hit.distance;ui.dot.position.copy(hit.point);
+         if(hand.down.trigger&&!triggerHeld.has(hand.index)){
+           triggerHeld.add(hand.index);game.sound.click("ui");current.action();
+         }
+         return true;
        }
-       return dispatch.call(this,event);
-     };
+       if(vrHoveredButton){vrHoveredButton.mesh.material.color.set(0xffffff);vrHoveredButton=null;}
+       ui.laser.visible=ui.dot.visible=false;
+     }
+     return menuPointer.call(this,hand);
    };
-   function hitButton(controller){
-     if(controller===vrWristSlot?.aim)return null;
-     camera.updateMatrixWorld(true);controller.updateMatrixWorld(true);vrRoot.updateMatrixWorld(true);
-     const Vector3=game.car.group.position.constructor;
-     const Quaternion=controller.quaternion.constructor;
-     const worldOrigin=controller.getWorldPosition(new Vector3());
-     const direction=new Vector3(0,0,-1).applyQuaternion(controller.getWorldQuaternion(new Quaternion())).normalize();
-     const localOrigin=vrRoot.worldToLocal(worldOrigin.clone());
-     const localEnd=vrRoot.worldToLocal(worldOrigin.clone().add(direction));
-     const localDirection=localEnd.sub(localOrigin).normalize();
-     if(localDirection.z>=-.01)return null;
-     const distance=-localOrigin.z/localDirection.z;
-     if(distance<0)return null;
-     const x=localOrigin.x+localDirection.x*distance;
-     const y=localOrigin.y+localDirection.y*distance;
-     const button=buttons.find(item=>Math.abs(x-item.x)<=item.width&&Math.abs(y-item.y)<=item.height);
-     return button?.action||null;
-   }
-   for(const slot of game.player.slots)intercept(slot.aim);
    xr.addEventListener("sessionstart",()=>{attachToWrist();say("VR admin ready. Turn your left wrist toward your face to show the panel.");});
    xr.addEventListener("sessionend",()=>{vrRoot.visible=false;});
    for(const slot of game.player.slots)slot.aim.addEventListener("connected",attachToWrist);
