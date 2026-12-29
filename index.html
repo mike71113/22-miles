@@ -4531,7 +4531,7 @@ three/build/three.module.js:
 <button id="adminToggle" type="button">ADMIN</button>
 <section id="adminPanel" aria-label="Admin controls">
  <h2>Vehicle Admin</h2>
- <p>Local sandbox controls for the player vehicle. In VR, aim a controller at the in-game panel and press its trigger.</p>
+ <p>Local sandbox controls for the player vehicle. In VR, turn your left wrist toward your face; aim your right controller at the panel and press its trigger.</p>
  <div class="adminGrid">
   <button id="adminStop">Stop car</button><button id="adminResume">Resume car</button>
   <button id="adminExit">Exit vehicle</button><button id="adminDrive">Take control</button>
@@ -4552,7 +4552,7 @@ three/build/three.module.js:
  const byId=id=>document.getElementById(id);
  const panel=byId("adminPanel"), status=byId("adminStatus");
  let game=null, manual=false, radioMuted=false, originalRadio=null, speed=31, lane=1.8, raf=0;
- let vrPanel=null, vrStatusCanvas=null, vrStatusTexture=null;
+ let vrPanel=null, vrStatusCanvas=null, vrStatusTexture=null, vrWristSlot=null;
  const say=s=>{
    status.textContent=s;
    if(vrStatusCanvas&&vrStatusTexture){
@@ -4669,8 +4669,6 @@ three/build/three.module.js:
    const PlaneGeometry=sampleLabel.geometry.constructor;
    const CanvasTexture=sampleLabel.userData.tex.constructor;
    const vrRoot=new Group();
-   vrRoot.position.set(-.37,-.04,-.78);
-   camera.add(vrRoot);
    vrPanel=vrRoot;
    function makePlane(width,height,draw,x,y,z){
      const canvas=document.createElement("canvas");canvas.width=512;canvas.height=160;
@@ -4683,7 +4681,7 @@ three/build/three.module.js:
      mesh.position.set(x,y,z);vrRoot.add(mesh);
      return mesh;
    }
-   makePlane(.9,.95,(ctx,canvas)=>{
+   makePlane(.42,.54,(ctx,canvas)=>{
      ctx.fillStyle="rgba(20,12,9,.96)";ctx.fillRect(0,0,canvas.width,canvas.height);
      ctx.strokeStyle="#ff8a3c";ctx.lineWidth=8;ctx.strokeRect(4,4,canvas.width-8,canvas.height-8);
      ctx.fillStyle="#ff9a50";ctx.font="bold 46px Arial";ctx.textAlign="center";
@@ -4702,27 +4700,34 @@ three/build/three.module.js:
      say(`Steering lane: ${lane.toFixed(1)}`);
    }
    const entries=[
-     ["STOP",-.28,.24,stopCar],["RESUME",0,.24,resumeCar],["EXIT",.28,.24,()=>{if(!ready())return say("Start a run first.");game.player.spectator=true;game.player.fadeTarget=0;say("Passenger view disabled. Use Take control to drive.");}],
-     ["DRIVE",-.28,.09,manualDrive],["SLOW",0,.09,()=>changeSpeed(-4)],["FAST",.28,.09,()=>changeSpeed(4)],
-     ["LEFT",-.28,-.06,()=>changeLane(-.9)],["RIGHT",0,-.06,()=>changeLane(.9)],["ROCKET",.28,-.06,fireRocket],
-     ["MUTE",-.28,-.21,muteRadio],["EJECT",0,-.21,ejectDriver],["RESTORE",.28,-.21,restoreRadio]
+     ["STOP",-.135,.16,stopCar],["RESUME",0,.16,resumeCar],["EXIT",.135,.16,()=>{if(!ready())return say("Start a run first.");game.player.spectator=true;game.player.fadeTarget=0;say("Passenger view disabled. Use Take control to drive.");}],
+     ["DRIVE",-.135,.045,manualDrive],["SLOW",0,.045,()=>changeSpeed(-4)],["FAST",.135,.045,()=>changeSpeed(4)],
+     ["LEFT",-.135,-.07,()=>changeLane(-.9)],["RIGHT",0,-.07,()=>changeLane(.9)],["ROCKET",.135,-.07,fireRocket],
+     ["MUTE",-.135,-.185,muteRadio],["EJECT",0,-.185,ejectDriver],["RESTORE",.135,-.185,restoreRadio]
    ];
    const buttons=[];
    for(const [label,x,y,action] of entries){
-     const button=makePlane(.24,.105,(ctx,canvas)=>{
+     const button=makePlane(.11,.05,(ctx,canvas)=>{
        ctx.fillStyle="#382116";ctx.fillRect(0,0,canvas.width,canvas.height);
        ctx.strokeStyle="#b96732";ctx.lineWidth=5;ctx.strokeRect(3,3,canvas.width-6,canvas.height-6);
-       ctx.fillStyle="#ffe9c9";ctx.font="bold 38px Arial";ctx.textAlign="center";
+       ctx.fillStyle="#ffe9c9";ctx.font="bold 48px Arial";ctx.textAlign="center";
        ctx.textBaseline="middle";ctx.fillText(label,256,80);
      },x,y,.008);
-     buttons.push({x,y,width:.12,height:.0525,action});
+     buttons.push({x,y,width:.055,height:.025,action});
    }
-   const statusPlane=makePlane(.82,.08,(ctx,canvas)=>{
+   const statusPlane=makePlane(.38,.04,(ctx,canvas)=>{
      ctx.fillStyle="rgba(20,12,9,.92)";ctx.fillRect(0,0,canvas.width,canvas.height);
      ctx.fillStyle="#ffe9c9";ctx.font="24px Arial";ctx.textAlign="center";
-     ctx.textBaseline="middle";ctx.fillText("Aim controller + press trigger",256,80);
-   },0,-.34,.01);
+     ctx.textBaseline="middle";ctx.fillText("Aim other controller + trigger",256,80);
+   },0,-.245,.01);
    vrStatusCanvas=statusPlane.material.map.image;vrStatusTexture=statusPlane.material.map;
+   function attachToWrist(){
+     const next=game.player.slots.find(slot=>slot.source?.handedness==="left")||game.player.slots[0];
+     if(!next)return;
+     vrWristSlot=next;
+     next.grip.add(vrRoot);
+     vrRoot.position.set(0,.075,0);vrRoot.rotation.set(-Math.PI/2,0,0);
+   }
    const intercept=(controller)=>{
      if(controller.userData.vrAdminInstalled)return;
      controller.userData.vrAdminInstalled=true;
@@ -4742,26 +4747,41 @@ three/build/three.module.js:
      };
    };
    function hitButton(controller){
-     camera.updateMatrixWorld(true);controller.updateMatrixWorld(true);
+     if(controller===vrWristSlot?.aim)return null;
+     camera.updateMatrixWorld(true);controller.updateMatrixWorld(true);vrRoot.updateMatrixWorld(true);
      const Vector3=game.car.group.position.constructor;
      const Quaternion=controller.quaternion.constructor;
      const worldOrigin=controller.getWorldPosition(new Vector3());
      const direction=new Vector3(0,0,-1).applyQuaternion(controller.getWorldQuaternion(new Quaternion())).normalize();
-     const localOrigin=camera.worldToLocal(worldOrigin.clone());
-     const localEnd=camera.worldToLocal(worldOrigin.clone().add(direction));
+     const localOrigin=vrRoot.worldToLocal(worldOrigin.clone());
+     const localEnd=vrRoot.worldToLocal(worldOrigin.clone().add(direction));
      const localDirection=localEnd.sub(localOrigin).normalize();
      if(localDirection.z>=-.01)return null;
-     const distance=(vrRoot.position.z-localOrigin.z)/localDirection.z;
+     const distance=-localOrigin.z/localDirection.z;
      if(distance<0)return null;
-     const x=localOrigin.x+localDirection.x*distance-vrRoot.position.x;
-     const y=localOrigin.y+localDirection.y*distance-vrRoot.position.y;
+     const x=localOrigin.x+localDirection.x*distance;
+     const y=localOrigin.y+localDirection.y*distance;
      const button=buttons.find(item=>Math.abs(x-item.x)<=item.width&&Math.abs(y-item.y)<=item.height);
      return button?.action||null;
    }
    for(const slot of game.player.slots)intercept(slot.aim);
-   xr.addEventListener("sessionstart",()=>{vrRoot.visible=true;say("VR admin ready.");});
+   xr.addEventListener("sessionstart",()=>{attachToWrist();say("VR admin ready. Turn your left wrist toward your face to show the panel.");});
    xr.addEventListener("sessionend",()=>{vrRoot.visible=false;});
-   vrRoot.visible=!!xr.isPresenting;
+   for(const slot of game.player.slots)slot.aim.addEventListener("connected",attachToWrist);
+   attachToWrist();
+   vrRoot.visible=false;
+   function updateWristPanel(){
+     if(!xr.isPresenting||!vrWristSlot){vrRoot.visible=false;return}
+     const Vector3=game.car.group.position.constructor;
+     const Quaternion=vrRoot.quaternion.constructor;
+     const view=xr.getCamera(camera);
+     view.updateMatrixWorld(true);vrRoot.updateMatrixWorld(true);
+     const wristPosition=vrRoot.getWorldPosition(new Vector3());
+     const headPosition=view.getWorldPosition(new Vector3());
+     const normal=new Vector3(0,0,1).applyQuaternion(vrRoot.getWorldQuaternion(new Quaternion())).normalize();
+     vrRoot.visible=normal.dot(headPosition.sub(wristPosition).normalize())>.55;
+   }
+   return updateWristPanel;
  }
  function muteRadio(){
    if(!ready()){say("Start a run first.");return}
@@ -4785,10 +4805,15 @@ three/build/three.module.js:
  byId("adminThrottle").addEventListener("input",e=>{speed=Number(e.target.value);byId("adminSpeedValue").textContent=String(speed);if(manual&&ready())game.chauffeur.cruise=speed<=.5?.5:speed;});
  byId("adminSteer").addEventListener("input",e=>{lane=Number(e.target.value);byId("adminSteerValue").textContent=lane.toFixed(1);if(manual&&ready()){game.chauffeur.lane=lane;game.chauffeur.target=lane;game.chauffeur.laneTimer=1e9;}});
  window.addEventListener("keydown",e=>{if(e.key==="`"||e.key==="~"){panel.classList.toggle("open");}});
+ let updateWristPanel=null;
  setInterval(()=>{
    if(!game&&ready())say("Ready. Start a run, then use the controls.");
-   if(game){if(!game.car.driver)ensureDriver();installVrPanel();}
- },500);
+   if(game){
+     if(!game.car.driver)ensureDriver();
+     updateWristPanel=updateWristPanel||installVrPanel();
+     updateWristPanel?.();
+   }
+ },100);
 })();
 </script>
 
